@@ -12,6 +12,6 @@
   },
   "devDependencies": {
     "js-yaml": "^4.1.0",
-    "turbo": "^2.11.10"
+    "turbo": "^2.11.13"
   }
 }
