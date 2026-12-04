@@ -97,6 +97,9 @@ export interface WorkoutSession {
   startTime?: number;
   endTime?: number;
   bodyweight?: number;
+  feeling?: 'strong' | 'good' | 'tired' | 'exhausted';
+  postAction?: 'increase' | 'keep' | 'rest1' | 'rest2';
+  restDates?: string[];
 }
 
 export interface RoutineExercise {

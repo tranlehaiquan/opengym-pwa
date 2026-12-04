@@ -541,6 +541,10 @@ export default function Settings({ page = null, find = null, via = null, entryKe
           subtitle={t('Asks for your body weight when a workout starts. Off starts the session straight away.')}>
           <Switch checked={S.weighIn !== false} onChange={v => update(s => { s.weighIn = v })} />
         </Row>
+        <Row icon="gauge" iconTint="var(--acc)" title={t('Ask how you felt after workouts')}
+          subtitle={t('Checks in after you finish so you can push harder, stay steady, or add rest days.')}>
+          <Switch checked={S.postWorkoutCheckIn !== false} onChange={v => update(s => { s.postWorkoutCheckIn = v })} />
+        </Row>
         {(wakeOK || !MOBILE) && (
           <Row icon="phoneScreen" iconTint="var(--yellow)" title={t('Keep screen awake')}
             subtitle={wakeOK ? t('The screen stays on while a workout is running, so you don’t have to unlock your phone between sets.') : t('Not supported in this browser.')}>

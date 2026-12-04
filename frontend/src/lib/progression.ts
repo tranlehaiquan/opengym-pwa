@@ -352,7 +352,7 @@ function sessionsIn(S, exId, fallback, rid) {
     if (entryExcluded(w, entry)) return
     if (!entry.sets.some(s => s.done && !isWarmupRow(s))) return
     const slot = entryRoutineId(w, entry)
-    out.push({ d: w.d, ...(slot ? { rid: slot } : {}), ...(entry.planned ? { planned: entry.planned } : {}), ...readSession(entry, fallback) })
+    out.push({ d: w.d, ...(slot ? { rid: slot } : {}), ...(entry.planned ? { planned: entry.planned } : {}), ...(w.postAction ? { postAction: w.postAction } : {}), ...readSession(entry, fallback) })
   })
   return out
 }
@@ -534,11 +534,21 @@ export function nextPrescription(S, cfg, routine) {
 
   const stalls = stallCount(sessions, policy)
   const deloadAt = DELOAD_AFTER[policy] || 3
+  const post = last.postAction || null
+  const holdAfterRest = post === 'rest1' || post === 'rest2'
+  const pushAfterStrong = post === 'increase'
 
   if (mode === 'time') {
     if (last.ok) {
-      const sec = (last.goal || cfg.sec || 0) + inc
-      return { policy, kind: 'up', sec, why: ['Held every set for the full time. Target goes up by {0}s.', inc] }
+      if (holdAfterRest) return { policy, kind: 'hold', sec: last.goal || cfg.sec, why: ['Taking it steady after a tiring session. Same target again.'] }
+      const delta = pushAfterStrong ? inc * 2 : inc
+      const sec = (last.goal || cfg.sec || 0) + delta
+      return {
+        policy, kind: 'up', sec,
+        why: pushAfterStrong
+          ? ['Felt strong last time! Target goes up by {0}s.', delta]
+          : ['Held every set for the full time. Target goes up by {0}s.', inc]
+      }
     }
     if (stalls >= deloadAt) {
       const sec = deloadTo(last.goal || cfg.sec || 0, 5)
@@ -564,6 +574,7 @@ export function nextPrescription(S, cfg, routine) {
     const reached = last.planned ? Math.max(planSets, (last.target && last.target.sets) || 0) : planSets
     const keep = reached > planSets ? { sets: reached } : {}
     if (!last.ok || goal <= 0) return { policy, kind: 'hold', weight: 0, reps: goal || undefined, ...keep, why: ['Bodyweight: same target again until every set is clean.'] }
+    if (holdAfterRest) return { policy, kind: 'hold', weight: 0, reps: goal, ...keep, why: ['Taking it steady after a tiring session. Same target again.'] }
     // A ceiling turns "+1 rep forever" into a plan (issue #33). Past the top of the range the
     // reps go back to the bottom and a set is added instead, which is how bodyweight work
     // actually progresses once a set of 30 push-ups stops being a strength stimulus.
@@ -577,8 +588,15 @@ export function nextPrescription(S, cfg, routine) {
       return { policy, kind: 'hold', weight: 0, reps: goal, ...keep, why: ['{0} sets of {1}. Time to add weight or try a harder variation.', sets - 1, goal] }
     }
     // Unilateral work steps by two, so the total stays even and both sides get the rep.
-    const next = goal + repStep(cfg)
-    return { policy, kind: 'up', weight: 0, reps: next, ...keep, why: ['Bodyweight: every rep last time, so go for {0} this time.', next] }
+    const step = repStep(cfg)
+    const rawNext = goal + step * (pushAfterStrong ? 2 : 1)
+    const next = top > 0 ? Math.min(top, rawNext) : rawNext
+    return {
+      policy, kind: 'up', weight: 0, reps: next, ...keep,
+      why: pushAfterStrong
+        ? ['Felt strong last time! Go for {0} reps this time.', next]
+        : ['Bodyweight: every rep last time, so go for {0} this time.', next]
+    }
   }
   // A loaded lift logged at 0 had its weight never typed in — a quick-added exercise starts at
   // 0 kg. Climbing its reps as though it were a push-up turned a 2 × 10 bench into 2 × 11, 12…
@@ -667,19 +685,24 @@ export function nextPrescription(S, cfg, routine) {
     if (!last.ok) return out('hold', w, rows, stalls === 0
       ? ['Short of the target, but more reps than before. Same sets and reps again.']
       : ['Missed reps last time. Same sets and reps again ({0} of {1} to go).', deloadAt - stalls, deloadAt])
+    if (holdAfterRest) return out('hold', w, rows, ['Taking it steady after a tiring session. Same sets and reps again.'])
     // Hit: read on from what was lifted, capped at the top, so reps beyond the aim count.
     const got = rows.map((r, k) => Math.min(top, Math.max(r, last.reps[k] || 0)))
-    const climb = v => Math.min(top, Math.max(bottom, v + step))
+    const climb = v => Math.min(top, Math.max(bottom, v + step * (pushAfterStrong ? 2 : 1)))
     const n = got.length
     const baseLow = Math.min(...got.slice(0, Math.min(n, setsMin)))
     if (n <= setsMin && baseLow < top) {
       const aim = climb(baseLow)
-      return out('hold', w, Array(Math.max(n, setsMin)).fill(aim), ['Same weight, aim for {0} reps in every set.', aim])
+      return out('hold', w, Array(Math.max(n, setsMin)).fill(aim), pushAfterStrong
+        ? ['Felt strong last time! Aim for {0} reps in every set.', aim]
+        : ['Same weight, aim for {0} reps in every set.', aim])
     }
     const active = got[n - 1]
     if (n > setsMin && active < top) {
       const aim = climb(active)
-      return out('hold', w, [...got.slice(0, n - 1).map(() => top), aim], ['Same weight, aim for {0} reps on the last set.', aim])
+      return out('hold', w, [...got.slice(0, n - 1).map(() => top), aim], pushAfterStrong
+        ? ['Felt strong last time! Aim for {0} reps on the last set.', aim]
+        : ['Same weight, aim for {0} reps on the last set.', aim])
     }
     if (n < setsMax) return out('up', w, [...got.map(() => top), bottom], ['{0} reps in every set! Add a set at {1} reps.', top, bottom])
     return out('up', harder(w, inc), startRows(bottom), assisted
@@ -697,6 +720,7 @@ export function nextPrescription(S, cfg, routine) {
     // session, not "reached the top". Double progression must not add weight until every set
     // actually reaches the top of the range (issue #278).
     if (last.ok && last.low >= top) {
+      if (holdAfterRest) return { policy, kind: 'hold', weight: w, reps: top, why: ['Taking it steady after a tiring session. Same target again.'] }
       if (topped(w)) return toppedOut(w, { reps: top })
       const up = harder(w, inc)
       // Over owned bells the step is whatever the next one is: 9 → 11 is 2 kg, 18 → 19 is 1.
@@ -719,26 +743,38 @@ export function nextPrescription(S, cfg, routine) {
           : ['Stuck for {0} sessions. Deload to {1} {2}.', stalls, dw, unit]
       }
     }
-    const aim = Math.min(top, Math.max(bottom, last.low + repStep(cfg)))
-    return { policy, kind: 'hold', weight: w, reps: aim, why: ['Same weight, aim for {0} reps this time.', aim] }
+    if (holdAfterRest) {
+      const heldReps = Math.min(top, Math.max(bottom, last.low))
+      return { policy, kind: 'hold', weight: w, reps: heldReps, why: ['Taking it steady after a tiring session. Same target again.'] }
+    }
+    const repInc = repStep(cfg) * (last.ok && pushAfterStrong ? 2 : 1)
+    const aim = Math.min(top, Math.max(bottom, last.low + repInc))
+    return {
+      policy, kind: 'hold', weight: w, reps: aim,
+      why: last.ok && pushAfterStrong
+        ? ['Felt strong last time! Aim for {0} reps this time.', aim]
+        : ['Same weight, aim for {0} reps this time.', aim]
+    }
   }
 
   // linear + greyskull
   if (last.ok) {
+    if (holdAfterRest) return { policy, kind: 'hold', weight: w, why: ['Taking it steady after a tiring session. Same weight again.'] }
     // Greyskull's final set is taken to failure: double the target reps there and you have
     // earned a double jump.
-    const dbl = policy === 'greyskull' && last.goal > 0 && last.amrap >= last.goal * 2
+    const amrapDbl = policy === 'greyskull' && last.goal > 0 && last.amrap >= last.goal * 2
+    const dbl = amrapDbl || pushAfterStrong
     if (topped(w)) return toppedOut(w)
     const up = harder(w, dbl ? inc * 2 : inc)
     // Over owned bells the jump is the distance to the bell it lands on.
     const step = owned ? Math.round((up - w) * 100) / 100 : dbl ? inc * 2 : inc
     return {
       policy, kind: 'up', weight: up,
-      why: dbl
+      why: amrapDbl
         ? ['Last set hit {0} reps, twice the target! Take a double jump of {1} {2}.', last.amrap, step, unit]
-        : assisted
-          ? ['Every rep last time. {0} {1} less help.', step, unit]
-          : ['Every rep last time. {0} {1} more.', step, unit]
+        : pushAfterStrong
+          ? (assisted ? ['Felt strong last time! {0} {1} less help.', step, unit] : ['Felt strong last time! {0} {1} more.', step, unit])
+          : (assisted ? ['Every rep last time. {0} {1} less help.', step, unit] : ['Every rep last time. {0} {1} more.', step, unit])
     }
   }
   if (stalls >= deloadAt) {

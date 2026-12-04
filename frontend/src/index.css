@@ -60,13 +60,22 @@
   /* The system bars the page is drawn under. env() is all a browser and the iOS app give; the
      Android WebView reports only the camera cutout there, and on Android 15, which draws the app
      under the status and navigation bars, the app passes the bars themselves as --native-sat and
-     --native-sab (MainActivity.java). The larger one wins, so a WebView that learns to report
+     --native-sab (MainActivity.java). Zalo Mini App webview container enforces header capsule and
+     safe areas via --zalo-sat and --zalo-sab. The larger one wins, so a WebView that learns to report
      the bars does not count them twice. */
-  --sab:max(env(safe-area-inset-bottom,0px),var(--native-sab,0px));
-  --sat:max(env(safe-area-inset-top,0px),var(--native-sat,0px));
+  --zalo-sat:  0px;
+  --zalo-sab:  0px;
+  --sab:max(env(safe-area-inset-bottom,0px),var(--native-sab,0px),var(--zalo-sab,0px));
+  --sat:max(env(safe-area-inset-top,0px),var(--native-sat,0px),var(--zalo-sat,0px));
   /* height of the connection indicator under the status bar, 0 while there is none — set by
      components/SyncBanner.jsx. Whatever starts at the top of the screen starts below it. */
   --conn:0px;
+}
+
+:root[data-platform="zalo"],
+body.zalo-mini-app {
+  --zalo-sat: max(env(safe-area-inset-top, 0px), 44px);
+  --zalo-sab: max(env(safe-area-inset-bottom, 0px), 16px);
 }
 
 :root[data-theme="light"] {
@@ -1608,6 +1617,15 @@ body.no-tabbar #timer.working{box-shadow:inset 0 var(--hair) 0 var(--acc),0 -10p
 .center.wide{width:min(94vw,440px);padding:18px}
 .fin-x{position:sticky;top:0;z-index:2;height:0;display:flex;justify-content:flex-end}
 .fin-x .iconbtn{margin:-6px -6px 0 0}
+.pw-checkin{text-align:start;margin-bottom:14px}
+.pw-checkin .sec{margin-top:0}
+.pw-feelings{display:flex;flex-wrap:wrap;gap:8px}
+.pw-feel{padding:8px 12px;font-size:13px}
+.pw-follow{margin-top:10px}
+.pw-actions{display:flex;flex-wrap:wrap;gap:6px}
+.pw-act{padding:6px 10px;font-size:12px}
+.pw-note{margin-top:7px;line-height:1.35}
+.pw-row-feel{display:inline-flex;align-items:center;gap:4px;background:var(--surface-3)}
 /* a dialog with a field centres in what the Android 15 keyboard leaves */
 :root[data-native-kb] .center{
   top:calc((100% - var(--native-kb)) / 2);

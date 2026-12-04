@@ -1140,3 +1140,76 @@ describe('a weight off the increment grid keeps its offset when it goes up (issu
     expect(p.weight).toBe(62.5)
   })
 })
+
+describe('post-workout feedback adjustments in nextPrescription', () => {
+  const withPost = (st, postAction) => ({
+    ...st,
+    workouts: st.workouts.map((w, i) => (i === st.workouts.length - 1 ? { ...w, postAction } : w)),
+  })
+
+  it('increase pushes linear, time, double, triple, and bodyweight faster on hit', () => {
+    const lin = nextPrescription(
+      withPost(hist(LIFT, [[60, 5, 5, 5]]), 'increase'),
+      { id: LIFT, sets: 3, reps: 5, weight: 60, prog: 'linear', inc: 2.5 },
+    )
+    expect(lin.kind).toBe('up')
+    expect(lin.weight).toBe(65)
+
+    const dbl = nextPrescription(
+      withPost(hist(LIFT, [[60, 8, 8, 8]], { sets: 3, reps: 8, repsMin: 8, weight: 60 }), 'increase'),
+      { id: LIFT, sets: 3, reps: 12, repsMin: 8, weight: 60, prog: 'double' },
+    )
+    expect(dbl.kind).toBe('hold')
+    expect(dbl.reps).toBe(10)
+
+    const bwId = EXDB.find(e => e.eq === 'body weight' && e.bp !== 'cardio').id
+    const bw = nextPrescription(
+      withPost(hist(bwId, [[0, 10, 10, 10]], { sets: 3, reps: 10, weight: 0 }), 'increase'),
+      { id: bwId, sets: 3, reps: 10, weight: 0, prog: 'linear' },
+    )
+    expect(bw.kind).toBe('up')
+    expect(bw.reps).toBe(12)
+
+    const timed = nextPrescription(
+      withPost({
+        unit: 'kg',
+        workouts: [{ d: '2026-01-01', entries: [{ id: bwId, target: { mode: 'time', sets: 2, sec: 30 }, sets: [{ sec: 30, done: true }, { sec: 30, done: true }] }] }],
+      }, 'increase'),
+      { id: bwId, mode: 'time', sets: 2, sec: 30, prog: 'time', inc: 5 },
+    )
+    expect(timed.kind).toBe('up')
+    expect(timed.sec).toBe(40)
+  })
+
+  it('increase still holds on missed reps rather than forcing an unsafe weight jump', () => {
+    const missed = nextPrescription(
+      withPost(hist(LIFT, [[60, 5, 5, 4]]), 'increase'),
+      { id: LIFT, sets: 3, reps: 5, weight: 60, prog: 'linear', inc: 2.5 },
+    )
+    expect(missed.kind).toBe('hold')
+    expect(missed.weight).toBe(60)
+  })
+
+  it('rest1 / rest2 pauses automatic increases on hit across policies, while preserving safety deload on repeated stalls', () => {
+    const linHold = nextPrescription(
+      withPost(hist(LIFT, [[60, 5, 5, 5]]), 'rest1'),
+      { id: LIFT, sets: 3, reps: 5, weight: 60, prog: 'linear', inc: 2.5 },
+    )
+    expect(linHold.kind).toBe('hold')
+    expect(linHold.weight).toBe(60)
+
+    const dblHold = nextPrescription(
+      withPost(hist(LIFT, [[60, 12, 12, 12]], { sets: 3, reps: 12, repsMin: 8, weight: 60 }), 'rest2'),
+      { id: LIFT, sets: 3, reps: 12, repsMin: 8, weight: 60, prog: 'double' },
+    )
+    expect(dblHold.kind).toBe('hold')
+    expect(dblHold.weight).toBe(60)
+    expect(dblHold.reps).toBe(12)
+
+    const stalled = nextPrescription(
+      withPost(hist(LIFT, [[60, 5, 5, 4], [60, 5, 5, 4], [60, 5, 5, 4]]), 'rest2'),
+      { id: LIFT, sets: 3, reps: 5, weight: 60, prog: 'linear', inc: 2.5 },
+    )
+    expect(stalled.kind).toBe('deload')
+  })
+})
